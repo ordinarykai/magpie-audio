@@ -227,6 +227,27 @@ function mergeChunkResults(raws, format) {
 
 // ---------- Tool implementations ----------
 
+// Audio operations are only allowed when the gateway actually has a model of
+// the right kind. Return an error early — before touching the file or the
+// gateway endpoint — when none is configured.
+async function requireModels(kind, toolName) {
+  let models;
+  try {
+    const found = await discoverModels();
+    models = kind === 'speech' ? found.speech : found.transcription;
+  } catch (e) {
+    return errorResult(`Could not discover Magpie models: ${e.message}. ${toolName} is unavailable.`);
+  }
+  if (!models.length) {
+    const label = kind === 'speech' ? 'speech synthesis (TTS)' : 'speech recognition (STT)';
+    return errorResult(
+      `No ${label} models are available in Magpie. ${toolName} is unavailable; ` +
+      'configure a model in Magpie Settings → Models → Speech and try again.'
+    );
+  }
+  return null;
+}
+
 async function toolListSpeechModels() {
   const { speech, transcription } = await discoverModels();
   const lines = ['Speech synthesis (TTS) models:'];
@@ -260,6 +281,9 @@ async function toolListVoices(args) {
 }
 
 async function toolSynthesizeSpeech(args) {
+  const unavailable = await requireModels('speech', 'synthesize_speech');
+  if (unavailable) return unavailable;
+
   const text = typeof args.text === 'string' ? args.text : '';
   if (!text.trim()) return errorResult('synthesize_speech needs `text`.');
 
@@ -314,6 +338,9 @@ async function toolSynthesizeSpeech(args) {
 }
 
 async function toolTranscribeAudio(args) {
+  const unavailable = await requireModels('transcription', 'transcribe_audio');
+  if (unavailable) return unavailable;
+
   let filePath = typeof args.file === 'string' ? args.file.trim() : '';
   if (!filePath) return errorResult('transcribe_audio needs `file` (a local path or an http(s) URL).');
 
@@ -433,8 +460,9 @@ const TOOLS = [
     name: 'synthesize_speech',
     title: 'Synthesize speech',
     description:
-      'Turn text into speech using Magpie\'s configured TTS model. The audio is saved to generated-audio/ ' +
-      '(or `path`) and never overwrites an existing file. Omit `model` to use Magpie\'s default speech model.',
+      'Turn text into speech using a Magpie TTS model. The audio is saved to generated-audio/ ' +
+      '(or `path`) and never overwrites an existing file. Requires at least one TTS model in Magpie; ' +
+      'if none is configured the tool returns an error instead of calling the gateway.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -454,8 +482,9 @@ const TOOLS = [
     name: 'transcribe_audio',
     title: 'Transcribe audio',
     description:
-      'Transcribe speech to text using Magpie\'s configured STT model. `file` is a local path or http(s) URL. ' +
-      'Omit `model` to use Magpie\'s default transcription model.',
+      'Transcribe speech to text using a Magpie STT model. `file` is a local path or http(s) URL. ' +
+      'Requires at least one STT model in Magpie; if none is configured the tool returns an error ' +
+      'instead of calling the gateway. Files above the upload limit are split into chunks automatically.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -485,28 +514,9 @@ async function handle(method, params) {
     case 'ping':
       return {};
     case 'tools/list': {
-      let speechModels = [];
-      let transcribeModels = [];
-      try {
-        const found = await discoverModels();
-        speechModels = found.speech.map((m) => m.id);
-        transcribeModels = found.transcription.map((m) => m.id);
-      } catch { /* discovery is best-effort; fall back to no enum */ }
-      const tools = TOOLS.map((t) => {
-        if (t.name !== 'synthesize_speech' && t.name !== 'transcribe_audio') return t;
-        // synthesize_speech selects a TTS model; transcribe_audio selects an STT model.
-        const models = t.name === 'synthesize_speech' ? speechModels : transcribeModels;
-        const copy = JSON.parse(JSON.stringify(t));
-        const prop = copy.inputSchema.properties.model;
-        // Only expose model metadata when discovery actually found models;
-        // otherwise leave the base description untouched (no overflow).
-        if (models.length) {
-          prop.enum = models;
-          prop.description += ' Available: ' + models.join(', ') + '.';
-        }
-        return copy;
-      });
-      return { tools };
+      // Tool definitions stay generic: no model ids are embedded in the
+      // description or enum. Availability is checked at call time instead.
+      return { tools: TOOLS };
     }
     case 'tools/call': {
       const name = params?.name;

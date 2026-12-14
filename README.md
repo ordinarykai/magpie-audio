@@ -102,11 +102,13 @@ If ffmpeg is not on `PATH`, set `MAGPIE_FFMPEG` to its full path; otherwise the 
 }
 ```
 
-`tools/list` also only advertises model ids/enums when discovery actually finds models; when the model list is empty the base description is left untouched instead of overflowing with a stale "Available: ..." list.
+## Model availability
+
+Tool definitions are intentionally generic: no concrete model ids are embedded in descriptions or enums. Instead, `synthesize_speech` and `transcribe_audio` check `GET /v1/models?kind=speech,transcription` **at call time**. If Magpie has no model of the required kind, the tool immediately returns an error such as `No speech recognition (STT) models are available in Magpie. transcribe_audio is unavailable...` — it does **not** read the file or call the audio endpoint at all.
 
 ## How model selection works
 
-The MCP server **discovers** model ids (`GET /v1/models?kind=speech,transcription`) and **passes your `model` through** to Magpie. The gateway makes the final decision: a supplied model is validated against its catalog and your key's permissions; if `model` is omitted, Magpie uses the default from Settings → Models → Speech (or its first available model). This is the same discovery/routing model as Magpie's built-in image MCP.
+When models are available, the server **passes your `model` through** to Magpie and the gateway makes the final decision: a supplied model is validated against its catalog and your key's permissions; if `model` is omitted, Magpie uses the default from Settings → Models → Speech (or its first available model). This is the same discovery/routing model as Magpie's built-in image MCP.
 
 ## License
 
