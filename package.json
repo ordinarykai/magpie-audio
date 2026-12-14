@@ -1,0 +1,40 @@
+{
+  "name": "@ordinarykai/magpie-audio",
+  "version": "1.0.0",
+  "description": "A general MCP server for Magpie's audio APIs: text-to-speech and speech-to-text, with dynamic model discovery. Zero dependencies.",
+  "type": "module",
+  "bin": {
+    "magpie-audio": "./bin/magpie-audio.mjs"
+  },
+  "files": [
+    "bin/magpie-audio.mjs",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "start": "node ./bin/magpie-audio.mjs"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "magpie",
+    "audio",
+    "tts",
+    "stt",
+    "speech",
+    "transcription"
+  ],
+  "author": "ordinarykai",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ordinarykai/magpie-audio.git"
+  },
+  "homepage": "https://github.com/ordinarykai/magpie-audio#readme",
+  "bugs": {
+    "url": "https://github.com/ordinarykai/magpie-audio/issues"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
