@@ -15,10 +15,20 @@ import http from 'node:http';
 import https from 'node:https';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
+import { spawnSync } from 'node:child_process';
 
 const ADDR = process.env.MAGPIE_ADDR || 'http://127.0.0.1:3425';
 const KEY = process.env.MAGPIE_KEY || 'magpie';
 const OUT_DIR = process.env.MAGPIE_AUDIO_OUT || path.join(process.cwd(), 'generated-audio');
+
+// Large-file support: the gateway rejects multipart uploads above ~3 MB.
+// Keep a safety margin, and transcode chunks to 16 kHz mono WAV (~32 KB/s).
+const MAX_UPLOAD_BYTES = Math.max(512 * 1024, Number(process.env.MAGPIE_AUDIO_MAX_UPLOAD_BYTES) || 2621440); // 2.5 MB
+const WAV_BYTES_PER_SEC = 16000 * 2;
+const SEGMENT_SECONDS = Math.max(15, Math.min(180, Number(process.env.MAGPIE_AUDIO_SEGMENT_SECONDS) || Math.floor((MAX_UPLOAD_BYTES * 0.85) / WAV_BYTES_PER_SEC)));
+const MAX_CHUNKS = Math.max(1, Number(process.env.MAGPIE_AUDIO_MAX_CHUNKS) || 300);
+const FFMPEG_BIN = process.env.MAGPIE_FFMPEG || 'ffmpeg';
 
 const SERVER_INFO = {
   name: 'magpie-audio',
@@ -116,6 +126,105 @@ function mimeForFormat(format) {
   }[format] || 'application/octet-stream';
 }
 
+// ---------- Large-file / ffmpeg helpers ----------
+
+function ffmpegAvailable() {
+  try {
+    const r = spawnSync(FFMPEG_BIN, ['-version'], { encoding: 'utf8', timeout: 10000 });
+    return !r.error && r.status === 0;
+  } catch { return false; }
+}
+
+function runFfmpeg(args) {
+  const r = spawnSync(FFMPEG_BIN, args, {
+    encoding: 'utf8',
+    maxBuffer: 8 * 1024 * 1024,
+    timeout: 10 * 60 * 1000,
+  });
+  if (r.error) throw r.error;
+  if (r.status !== 0) {
+    throw new Error((r.stderr || r.stdout || '').trim().slice(-1200) || `ffmpeg exited with ${r.status}`);
+  }
+}
+
+function formFields(args) {
+  const fields = [];
+  const boundary = '----magpieaudio' + Math.random().toString(16).slice(2);
+  const addField = (name, value) => {
+    fields.push(Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`, 'utf8'));
+  };
+  for (const key of ['model', 'language', 'prompt', 'response_format']) {
+    if (args[key] !== undefined && args[key] !== null && args[key] !== '') addField(key, String(args[key]));
+  }
+  return { fields, boundary };
+}
+
+// POST one audio buffer to the gateway. Returns the raw response text.
+async function postTranscription(args, fileBuf, fileName, contentType) {
+  const { fields, boundary } = formFields(args);
+  const safeName = String(fileName).replace(/"/g, '');
+  fields.push(Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${safeName}"\r\nContent-Type: ${contentType}\r\n\r\n`, 'utf8'));
+  fields.push(fileBuf);
+  fields.push(Buffer.from(`\r\n--${boundary}--\r\n`, 'utf8'));
+  let r;
+  try {
+    r = await request('POST', '/v1/audio/transcriptions', {
+      form: { buffer: Buffer.concat(fields), contentType: `multipart/form-data; boundary=${boundary}` },
+    });
+  } catch (e) {
+    throw new Error(`transcription request failed: ${e.message}`);
+  }
+  const text = r.buf.toString('utf8');
+  if (r.status < 200 || r.status >= 300) {
+    throw new Error(`magpie transcription error (${r.status}): ${text.slice(0, 1000)}`);
+  }
+  return text;
+}
+
+function shiftStamp(line, offsetSec) {
+  return line.replace(/(\d{2}):(\d{2}):(\d{2})([,.])(\d{3})/g, (_m, h, m, s, sep, ms) => {
+    let total = Number(h) * 3600 + Number(m) * 60 + Number(s) + offsetSec;
+    const hh = Math.floor(total / 3600); total %= 3600;
+    const mm = Math.floor(total / 60);
+    const ss = total % 60;
+    return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}${sep}${ms}`;
+  });
+}
+
+function mergeSubtitleChunks(raws, format) {
+  const out = [];
+  let offset = 0;
+  let index = 0;
+  for (const raw of raws) {
+    for (const block of raw.trim().split(/\n\s*\n/).filter(Boolean)) {
+      const lines = block.split(/\r?\n/);
+      const ti = lines.findIndex((l) => /\d{2}:\d{2}:\d{2}/.test(l));
+      if (ti === -1) continue;
+      lines[ti] = shiftStamp(lines[ti], offset);
+      if (format === 'srt') { index += 1; lines[0] = String(index); }
+      out.push(lines.join('\n'));
+    }
+    offset += SEGMENT_SECONDS;
+  }
+  return out.join('\n\n');
+}
+
+function mergeChunkResults(raws, format) {
+  if (format === 'srt' || format === 'vtt') return mergeSubtitleChunks(raws, format);
+  const texts = raws.map((raw) => {
+    if (format === 'json' || format === 'verbose_json') {
+      try {
+        const j = JSON.parse(raw);
+        return typeof j.text === 'string' ? j.text : '';
+      } catch { return raw.trim(); }
+    }
+    return raw.trim();
+  }).filter(Boolean);
+  const joined = texts.join('\n');
+  if (format === 'json' || format === 'verbose_json') return JSON.stringify({ text: joined });
+  return joined;
+}
+
 // ---------- Tool implementations ----------
 
 async function toolListSpeechModels() {
@@ -208,16 +317,6 @@ async function toolTranscribeAudio(args) {
   let filePath = typeof args.file === 'string' ? args.file.trim() : '';
   if (!filePath) return errorResult('transcribe_audio needs `file` (a local path or an http(s) URL).');
 
-  const fields = [];
-  const boundary = '----magpieaudio' + Math.random().toString(16).slice(2);
-  const addField = (name, value) => {
-    fields.push(Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`, 'utf8'));
-  };
-
-  for (const key of ['model', 'language', 'prompt', 'response_format']) {
-    if (args[key] !== undefined && args[key] !== null && args[key] !== '') addField(key, String(args[key]));
-  }
-
   let fileBuf, fileName, contentType;
   if (/^https?:\/\//i.test(filePath)) {
     const r = await request('GET', filePath, { raw: true });
@@ -236,23 +335,59 @@ async function toolTranscribeAudio(args) {
     contentType = mimeFromExt(path.extname(p));
   }
 
-  fields.push(Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${fileName}"\r\nContent-Type: ${contentType}\r\n\r\n`, 'utf8'));
-  fields.push(fileBuf);
-  fields.push(Buffer.from(`\r\n--${boundary}--\r\n`, 'utf8'));
+  const sizeMB = (fileBuf.length / 1024 / 1024).toFixed(1);
 
-  let r;
+  // Small enough: send as-is (original behaviour).
+  if (fileBuf.length <= MAX_UPLOAD_BYTES) {
+    try {
+      return textResult(await postTranscription(args, fileBuf, fileName, contentType));
+    } catch (e) {
+      return errorResult(e.message);
+    }
+  }
+
+  // Large file: transcode + split into WAV chunks, transcribe each, then join.
+  if (!ffmpegAvailable()) {
+    return errorResult(
+      `audio file is ${sizeMB} MB, above the gateway's ~3 MB upload limit. ` +
+      `Set MAGPIE_FFMPEG to an ffmpeg executable (or add ffmpeg to PATH) to enable automatic chunking.`
+    );
+  }
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'magpie-audio-'));
   try {
-    r = await request('POST', '/v1/audio/transcriptions', {
-      form: { buffer: Buffer.concat(fields), contentType: `multipart/form-data; boundary=${boundary}` },
-    });
+    const inputPath = path.join(tmpDir, `input${path.extname(fileName) || '.audio'}`);
+    fs.writeFileSync(inputPath, fileBuf);
+    const pattern = path.join(tmpDir, 'chunk_%04d.wav');
+    try {
+      runFfmpeg([
+        '-hide_banner', '-loglevel', 'error', '-y', '-i', inputPath,
+        '-f', 'segment', '-segment_time', String(SEGMENT_SECONDS), '-reset_timestamps', '1',
+        '-ar', '16000', '-ac', '1', '-c:a', 'pcm_s16le', pattern,
+      ]);
+    } catch (e) {
+      return errorResult(`ffmpeg could not split the audio: ${e.message}`);
+    }
+
+    const chunks = fs.readdirSync(tmpDir).filter((n) => /^chunk_\d+\.wav$/.test(n)).sort();
+    if (!chunks.length) return errorResult('ffmpeg produced no audio chunks; nothing to transcribe.');
+    if (chunks.length > MAX_CHUNKS) {
+      return errorResult(`audio needs ${chunks.length} chunks (limit ${MAX_CHUNKS}). Use a shorter file or raise MAGPIE_AUDIO_MAX_CHUNKS.`);
+    }
+
+    const format = typeof args.response_format === 'string' ? args.response_format : 'json';
+    const raws = [];
+    for (const name of chunks) {
+      const buf = fs.readFileSync(path.join(tmpDir, name));
+      raws.push(await postTranscription(args, buf, name, 'audio/wav'));
+    }
+    const note = `Transcribed ${chunks.length} chunks (${SEGMENT_SECONDS}s each, 16 kHz mono WAV) from a ${sizeMB} MB file.\n\n`;
+    return textResult(note + mergeChunkResults(raws, format));
   } catch (e) {
-    return errorResult(`transcription request failed: ${e.message}`);
+    return errorResult(`large-file transcription failed: ${e.message}`);
+  } finally {
+    try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch { /* best effort */ }
   }
-  const text = r.buf.toString('utf8');
-  if (r.status < 200 || r.status >= 300) {
-    return errorResult(`magpie transcription error (${r.status}): ${text.slice(0, 1000)}`);
-  }
-  return textResult(text);
 }
 
 function mimeFromExt(ext) {
@@ -363,8 +498,12 @@ async function handle(method, params) {
         const models = t.name === 'synthesize_speech' ? speechModels : transcribeModels;
         const copy = JSON.parse(JSON.stringify(t));
         const prop = copy.inputSchema.properties.model;
-        if (models.length) prop.enum = models;
-        prop.description += ' Available: ' + (models.join(', ') || '(none discovered; Magpie default will be used)') + '.';
+        // Only expose model metadata when discovery actually found models;
+        // otherwise leave the base description untouched (no overflow).
+        if (models.length) {
+          prop.enum = models;
+          prop.description += ' Available: ' + models.join(', ') + '.';
+        }
         return copy;
       });
       return { tools };

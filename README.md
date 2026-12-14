@@ -56,6 +56,10 @@ All settings are environment variables (set them in the MCP server's `env` block
 | `MAGPIE_ADDR` | `http://127.0.0.1:3425` | Magpie gateway address |
 | `MAGPIE_KEY` | `magpie` | Gateway API key (sent as `Authorization: Bearer`) |
 | `MAGPIE_AUDIO_OUT` | `<cwd>/generated-audio` | Where synthesized audio is saved |
+| `MAGPIE_FFMPEG` | `ffmpeg` (from `PATH`) | ffmpeg executable used to split large audio files |
+| `MAGPIE_AUDIO_MAX_UPLOAD_BYTES` | `2621440` (2.5 MB) | Upload threshold above which chunking kicks in |
+| `MAGPIE_AUDIO_SEGMENT_SECONDS` | ~70s | Length of each transcoded WAV chunk |
+| `MAGPIE_AUDIO_MAX_CHUNKS` | `300` | Safety cap on the number of chunks per file |
 
 Example with a custom gateway address:
 
@@ -73,6 +77,32 @@ Example with a custom gateway address:
   }
 }
 ```
+
+## Large audio files
+
+The gateway rejects multipart uploads above ~3 MB. When `transcribe_audio` receives a file larger than `MAGPIE_AUDIO_MAX_UPLOAD_BYTES` (2.5 MB by default), the server automatically:
+
+1. transcodes it with **ffmpeg** into 16 kHz mono WAV chunks of `MAGPIE_AUDIO_SEGMENT_SECONDS` (default ~70 s, ~2.2 MB each),
+2. transcribes each chunk through the same gateway/model,
+3. joins the results back into one transcript (timestamps are re-based for `srt` / `vtt`).
+
+If ffmpeg is not on `PATH`, set `MAGPIE_FFMPEG` to its full path; otherwise the tool returns a clear error instead of silently failing. Temporary chunk files are deleted after transcription. Note that WAV transcription is generally more reliable than MP3 for speech recognition.
+
+```json
+{
+  "mcpServers": {
+    "magpie-audio": {
+      "command": "npx",
+      "args": ["-y", "@ordinarykai/magpie-audio@latest"],
+      "env": {
+        "MAGPIE_FFMPEG": "C:\\path\\to\\ffmpeg.exe"
+      }
+    }
+  }
+}
+```
+
+`tools/list` also only advertises model ids/enums when discovery actually finds models; when the model list is empty the base description is left untouched instead of overflowing with a stale "Available: ..." list.
 
 ## How model selection works
 
