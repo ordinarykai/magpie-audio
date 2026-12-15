@@ -1,6 +1,6 @@
 {
   "name": "@ordinarykai/magpie-audio",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "A general MCP server for Magpie's audio APIs: text-to-speech and speech-to-text, with dynamic model discovery. Zero dependencies.",
   "type": "module",
   "bin": {
@@ -9,10 +9,16 @@
   "files": [
     "bin/magpie-audio.mjs",
     "README.md",
+    "README.en.md",
     "LICENSE"
   ],
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
-    "start": "node ./bin/magpie-audio.mjs"
+    "start": "node ./bin/magpie-audio.mjs",
+    "test": "node --test",
+    "check": "npm test"
   },
   "keywords": [
     "mcp",

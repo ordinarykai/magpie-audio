@@ -1,26 +1,28 @@
 # magpie-audio
 
-A **general MCP server** for [Magpie](https://usemagpie.ai)'s audio APIs. It gives any MCP client four tools for text-to-speech (TTS) and speech-to-text (STT), routing through your local Magpie gateway so **every speech / transcription model Magpie knows is usable — no vendor is hard-coded**.
+简体中文 | [English](README.en.md) · [MIT](LICENSE)
 
-Zero dependencies: it speaks MCP over stdio (newline-delimited JSON-RPC 2.0) using only Node.js built-ins.
+面向 [Magpie](https://usemagpie.ai) 音频 API 的**通用 MCP 服务**。它通过本地 Magpie 网关，为任意 MCP 客户端提供文本转语音（TTS）和语音转文本（STT）四个工具，因此 **Magpie 中配置的每个语音合成 / 语音识别模型都可以使用，不需要硬编码任何厂商**。
 
-## Tools
+零依赖：仅使用 Node.js 内置模块，通过 stdio（按行分隔的 JSON-RPC 2.0）提供 MCP 服务。
 
-| Tool | What it does |
+## 工具
+
+| 工具 | 作用 |
 |---|---|
-| `list_speech_models` | List all TTS and STT model ids configured in Magpie |
-| `list_voices` | Explain how to pick a voice (Magpie passes `voice` through unchanged) |
-| `synthesize_speech` | Text → speech, saved to `generated-audio/` (never overwritten) |
-| `transcribe_audio` | Speech → text, from a local file or an http(s) URL |
+| `list_speech_models` | 列出 Magpie 中配置的全部 TTS 和 STT 模型 ID |
+| `list_voices` | 说明如何选择声音（Magpie 会把 `voice` 原样传给上游） |
+| `synthesize_speech` | 文本 → 语音，保存到 `generated-audio/`（不覆盖已有文件） |
+| `transcribe_audio` | 语音 → 文本，支持本地文件或 http(s) URL |
 
-## Requirements
+## 运行要求
 
 - Node.js 18+
-- A running [Magpie](https://usemagpie.ai) gateway (default `http://127.0.0.1:3425`) with a speech model configured in **Settings → Models → Speech**
+- 正在运行的 [Magpie](https://usemagpie.ai) 网关（默认 `http://127.0.0.1:3425`），并已在 **Settings → Models → Speech** 中配置语音模型
 
-## Usage
+## 使用
 
-Add to any MCP client. For example, OpenCode:
+添加到任意 MCP 客户端。例如 OpenCode：
 
 ```json
 {
@@ -34,7 +36,7 @@ Add to any MCP client. For example, OpenCode:
 }
 ```
 
-Claude Code / Cursor / others:
+Claude Code / Cursor 等其他客户端：
 
 ```json
 {
@@ -47,21 +49,21 @@ Claude Code / Cursor / others:
 }
 ```
 
-## Configuration
+## 配置
 
-All settings are environment variables (set them in the MCP server's `env` block):
+所有设置均通过环境变量完成（写在 MCP 服务的 `env` 中）：
 
-| Variable | Default | Meaning |
+| 变量 | 默认值 | 含义 |
 |---|---|---|
-| `MAGPIE_ADDR` | `http://127.0.0.1:3425` | Magpie gateway address |
-| `MAGPIE_KEY` | `magpie` | Gateway API key (sent as `Authorization: Bearer`) |
-| `MAGPIE_AUDIO_OUT` | `<cwd>/generated-audio` | Where synthesized audio is saved |
-| `MAGPIE_FFMPEG` | `ffmpeg` (from `PATH`) | ffmpeg executable used to split large audio files |
-| `MAGPIE_AUDIO_MAX_UPLOAD_BYTES` | `2621440` (2.5 MB) | Upload threshold above which chunking kicks in |
-| `MAGPIE_AUDIO_SEGMENT_SECONDS` | ~70s | Length of each transcoded WAV chunk |
-| `MAGPIE_AUDIO_MAX_CHUNKS` | `300` | Safety cap on the number of chunks per file |
+| `MAGPIE_ADDR` | `http://127.0.0.1:3425` | Magpie 网关地址 |
+| `MAGPIE_KEY` | `magpie` | 网关 API 密钥（以 `Authorization: Bearer` 发送） |
+| `MAGPIE_AUDIO_OUT` | `<cwd>/generated-audio` | 合成音频的保存目录 |
+| `MAGPIE_FFMPEG` | `ffmpeg`（来自 `PATH`） | 用于切分大音频文件的 ffmpeg 可执行文件 |
+| `MAGPIE_AUDIO_MAX_UPLOAD_BYTES` | `2621440`（2.5 MB） | 超过该大小的上传文件会触发分片 |
+| `MAGPIE_AUDIO_SEGMENT_SECONDS` | 约 70 秒 | 每个转码后 WAV 分片的长度 |
+| `MAGPIE_AUDIO_MAX_CHUNKS` | `300` | 单个文件允许的最大分片数 |
 
-Example with a custom gateway address:
+自定义网关地址示例：
 
 ```json
 {
@@ -78,15 +80,15 @@ Example with a custom gateway address:
 }
 ```
 
-## Large audio files
+## 大音频文件
 
-The gateway rejects multipart uploads above ~3 MB. When `transcribe_audio` receives a file larger than `MAGPIE_AUDIO_MAX_UPLOAD_BYTES` (2.5 MB by default), the server automatically:
+网关会拒绝大于约 3 MB 的 multipart 上传。当 `transcribe_audio` 收到大于 `MAGPIE_AUDIO_MAX_UPLOAD_BYTES`（默认 2.5 MB）的文件时，服务会自动：
 
-1. transcodes it with **ffmpeg** into 16 kHz mono WAV chunks of `MAGPIE_AUDIO_SEGMENT_SECONDS` (default ~70 s, ~2.2 MB each),
-2. transcribes each chunk through the same gateway/model,
-3. joins the results back into one transcript (timestamps are re-based for `srt` / `vtt`).
+1. 用 **ffmpeg** 将其转码为 16 kHz 单声道 WAV 分片，每片长度由 `MAGPIE_AUDIO_SEGMENT_SECONDS` 控制（默认约 70 秒，约 2.2 MB）；
+2. 通过同一个网关和模型逐片转写；
+3. 将结果合并为一份转写文本（`srt` / `vtt` 的时间戳会重新换算）。
 
-If ffmpeg is not on `PATH`, set `MAGPIE_FFMPEG` to its full path; otherwise the tool returns a clear error instead of silently failing. Temporary chunk files are deleted after transcription. Note that WAV transcription is generally more reliable than MP3 for speech recognition.
+如果 ffmpeg 不在 `PATH` 中，请将 `MAGPIE_FFMPEG` 设为完整路径；否则工具会返回明确错误，而不是静默失败。转写完成后会删除临时分片文件。注意：对语音识别而言，WAV 通常比 MP3 更可靠。
 
 ```json
 {
@@ -102,14 +104,34 @@ If ffmpeg is not on `PATH`, set `MAGPIE_FFMPEG` to its full path; otherwise the 
 }
 ```
 
-## Model availability
+## 模型可用性
 
-Tool definitions are intentionally generic: no concrete model ids are embedded in descriptions or enums. Instead, `synthesize_speech` and `transcribe_audio` check `GET /v1/models?kind=speech,transcription` **at call time**. If Magpie has no model of the required kind, the tool immediately returns an error such as `No speech recognition (STT) models are available in Magpie. transcribe_audio is unavailable...` — it does **not** read the file or call the audio endpoint at all.
+工具定义有意保持通用：描述和枚举中不嵌入任何具体模型 ID。相反，`synthesize_speech` 和 `transcribe_audio` 会在**调用时**检查 `GET /v1/models?kind=speech,transcription`。如果 Magpie 中没有所需类型的模型，工具会立即返回类似 `No speech recognition (STT) models are available in Magpie. transcribe_audio is unavailable...` 的错误——它**不会**读取文件，也不会调用音频接口。
 
-## How model selection works
+## 模型选择方式
 
-When models are available, the server **passes your `model` through** to Magpie and the gateway makes the final decision: a supplied model is validated against its catalog and your key's permissions; if `model` is omitted, Magpie uses the default from Settings → Models → Speech (or its first available model). This is the same discovery/routing model as Magpie's built-in image MCP.
+有可用模型时，服务会把你的 `model` **原样传给** Magpie，由网关做最终决定：传入的模型会根据网关模型目录和密钥权限进行校验；如果省略 `model`，Magpie 会使用 Settings → Models → Speech 中的默认模型（或第一个可用模型）。这与 Magpie 内置图像 MCP 的发现和路由方式一致。
 
-## License
+## 开发与发布
+
+发布改动从最新的 `main` 新建功能或修复分支完成。合并前先在本地运行检查：
+
+```sh
+npm test
+npm pack --dry-run
+```
+
+分支合并到 `main` 后，在 `main` 的最终提交上创建与 `package.json` 版本一致的带注释 tag 并推送：
+
+```sh
+git switch main
+git pull --ff-only origin main
+git tag -a v1.0.3 -m "release: v1.0.3"
+git push origin v1.0.3
+```
+
+推送 tag 会触发 `.github/workflows/publish.yml`。工作流会校验 tag 与 `package.json` 版本一致、tag 提交属于 `origin/main`，然后运行测试、检查包内容，并通过 npm Trusted Publishing（OIDC）带 provenance 发布，无需 `NPM_TOKEN`。在 npmjs.com 为 `ordinarykai/magpie-audio` 和 `publish.yml` 配置可信发布者，环境名留空。同一版本只能发布一次。
+
+## 许可证
 
 MIT

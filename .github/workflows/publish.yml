@@ -1,0 +1,56 @@
+name: Publish to npm
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - name: Check release tag and main ancestry
+        run: |
+          expected="v$(node -p 'JSON.parse(require("node:fs").readFileSync("package.json", "utf8")).version')"
+          if [ "$GITHUB_REF_NAME" != "$expected" ]; then
+            echo "Expected $expected, got $GITHUB_REF_NAME"
+            exit 1
+          fi
+          git fetch origin main --no-tags
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "Release tag $GITHUB_REF_NAME must point to a commit on origin/main"
+            exit 1
+          fi
+      - name: Run tests
+        run: npm test
+      - name: Check package contents
+        run: |
+          npm pack --dry-run --json > pack.json
+          node --input-type=module -e '
+            import fs from "node:fs";
+            const [pack] = JSON.parse(fs.readFileSync("pack.json", "utf8"));
+            const files = new Set(pack.files.map((file) => file.path));
+            const required = ["package.json", "README.md", "README.en.md", "LICENSE", "bin/magpie-audio.mjs"];
+            const missing = required.filter((file) => !files.has(file));
+            if (missing.length) {
+              console.error("Missing from package: " + missing.join(", "));
+              process.exit(1);
+            }
+          '
+      - name: Set the repository used for npm provenance
+        run: npm pkg set repository.type=git "repository.url=git+https://github.com/${GITHUB_REPOSITORY}.git"
+      - name: Publish the tested build
+        # Uses npm Trusted Publishing (OIDC). No NPM_TOKEN needed; configure the
+        # trusted publisher on npmjs.com for this repo and publish.yml workflow.
+        run: npm publish --ignore-scripts --access public --provenance
