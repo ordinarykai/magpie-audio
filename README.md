@@ -15,7 +15,7 @@
 | `list_speech_models` | 列出 Magpie 中配置的全部 TTS 和 STT 模型 ID |
 | `list_voices` | 说明如何选择声音（Magpie 会把 `voice` 原样传给上游） |
 | `synthesize_speech` | 文本 → 语音，保存到 `generated-audio/`（不覆盖已有文件） |
-| `transcribe_audio` | 语音 → 文本，支持本地文件或 http(s) URL |
+| `transcribe_audio` | 语音 → 文本，支持本地绝对路径音频或公网 http(s) URL（≤100 MB） |
 
 ## 运行要求
 
@@ -84,9 +84,19 @@ Claude Code / Cursor 等其他客户端：
 }
 ```
 
+## 转写输入限制
+
+`transcribe_audio` 对本地文件和远程 URL 使用同一套校验：
+
+- **本地路径只接受绝对路径**：例如 `C:\audio\clip.mp3` 或 `/home/me/clip.mp3`。相对路径（如 `audio/a.mp3`）不会按 MCP 服务进程的工作目录解析，而是直接拒绝，避免因启动目录不同而找不到文件或读错同名文件；`~` 也不会展开。
+- **远程 URL 只接受公网 `http(s)` 地址**：回环、私网、链路本地/云元数据、CGNAT 等内网地址（包括解析到这些地址的域名）一律拒绝。这样可防止通过 MCP 服务发起 SSRF、探测内网服务，或把仅内网可访问的音频下载后转发给上游模型服务；连接会固定使用校验通过的 DNS 解析结果，防止 DNS 重绑定。
+- **输入音频最大 100 MB**：本地文件读取前按文件大小检查；远程下载若有 `Content-Length` 会先预检，没有 `Content-Length` 时也会在流式读取超过 100 MB 时中止。超过 100 MB 直接报错，不会分片。
+- **必须是真实受支持的音频**：本地文件同时校验扩展名（mp3/wav/ogg/opus/flac/m4a/mp4/webm/aac/amr/wma）和文件头魔数；远程 URL 不信任服务端 `Content-Type`，按下载内容的文件头识别音频格式。仅把文本等文件改名为 `.mp3` 会被拒绝。
+- 下载远程音频时不会携带 `MAGPIE_KEY`；`Authorization` 鉴权头只发送给与 `MAGPIE_ADDR` 同源的 Magpie 网关。
+
 ## 大音频文件
 
-网关会拒绝大于约 3 MB 的 multipart 上传。当 `transcribe_audio` 收到大于 `MAGPIE_AUDIO_MAX_UPLOAD_BYTES`（默认 2.5 MB）的文件时，服务会自动：
+网关会拒绝大于约 3 MB 的 multipart 上传。当 `transcribe_audio` 收到大于 `MAGPIE_AUDIO_MAX_UPLOAD_BYTES`（默认 2.5 MB）且不超过 100 MB 上限的文件时，服务会自动：
 
 1. 用 **ffmpeg** 将其转码为 16 kHz 单声道 WAV 分片，每片长度由 `MAGPIE_AUDIO_SEGMENT_SECONDS` 控制（默认约 70 秒，约 2.2 MB）；
 2. 通过同一个网关和模型逐片转写；
