@@ -1,7 +1,7 @@
 {
   "name": "@ordinarykai/magpie-audio",
   "mcpName": "io.github.ordinarykai/magpie-audio",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "description": "A general MCP server for Magpie's audio APIs: text-to-speech and speech-to-text, with dynamic model discovery. Zero dependencies.",
   "type": "module",
   "bin": {
