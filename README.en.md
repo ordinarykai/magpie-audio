@@ -6,6 +6,8 @@ A **general MCP server** for [Magpie](https://usemagpie.ai)'s audio APIs. It giv
 
 Zero dependencies: it speaks MCP over stdio (newline-delimited JSON-RPC 2.0) using only Node.js built-ins.
 
+Published in the official MCP Registry as `io.github.ordinarykai/magpie-audio`, so clients that support registry discovery can find it there. You can still add it manually with the configuration below.
+
 ## Tools
 
 | Tool | What it does |
@@ -126,11 +128,11 @@ After the branch is merged into `main`, create an annotated tag matching `packag
 ```sh
 git switch main
 git pull --ff-only origin main
-git tag -a v1.0.3 -m "release: v1.0.3"
-git push origin v1.0.3
+git tag -a v1.0.4 -m "release: v1.0.4"
+git push origin v1.0.4
 ```
 
-The tag push runs `.github/workflows/publish.yml`. The workflow verifies that the tag matches `package.json` and that the tagged commit belongs to `origin/main`, runs the tests, checks the package contents, and publishes with npm Trusted Publishing (OIDC) and provenance. No `NPM_TOKEN` is needed. Configure the trusted publisher on npmjs.com for `ordinarykai/magpie-audio` and `publish.yml` with no environment name. Each version can only be published once.
+The tag push runs two workflows. `.github/workflows/publish.yml` verifies that the tag matches `package.json` and that the tagged commit belongs to `origin/main`, runs the tests, checks the package contents, and publishes to npm with Trusted Publishing (OIDC) and provenance. `.github/workflows/publish-mcp.yml` waits for the npm version, validates `server.json` and publishes the metadata to the official MCP Registry using GitHub OIDC. No `NPM_TOKEN` or Registry token is needed. Configure the npm trusted publisher on npmjs.com for `ordinarykai/magpie-audio` and `publish.yml` with no environment name. Each version can only be published once.
 
 ## License
 
