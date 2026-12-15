@@ -15,7 +15,7 @@ Published in the official MCP Registry as `io.github.ordinarykai/magpie-audio` w
 | `list_speech_models` | List all TTS and STT model ids configured in Magpie |
 | `list_voices` | Explain how to pick a voice (Magpie passes `voice` through unchanged) |
 | `synthesize_speech` | Text → speech, saved to `generated-audio/` (never overwritten) |
-| `transcribe_audio` | Speech → text, from a local file or an http(s) URL |
+| `transcribe_audio` | Speech → text, from an absolute local audio path or a public http(s) URL (max 100 MB) |
 
 ## Requirements
 
@@ -84,9 +84,19 @@ Example with a custom gateway address:
 }
 ```
 
+## Transcription input limits
+
+`transcribe_audio` applies the same validation to local files and remote URLs:
+
+- **Local paths must be absolute**: for example `C:\audio\clip.mp3` or `/home/me/clip.mp3`. Relative paths such as `audio/a.mp3` are rejected instead of being resolved against the MCP server process working directory, which could otherwise fail to find the file or read a different file with the same name. `~` is not expanded either.
+- **Remote URLs must be public `http(s)` addresses**: loopback, private, link-local/cloud-metadata, CGNAT and other internal-network addresses (including hostnames that resolve to them) are rejected. This prevents server-side request forgery, probing internal services, and downloading internal-only audio only to forward it to upstream model providers. Connections are pinned to the validated DNS result to prevent DNS rebinding.
+- **Input audio is limited to 100 MB**: local files are checked by size before being read; remote downloads are pre-checked against `Content-Length` when present and are also aborted if the stream exceeds 100 MB when `Content-Length` is absent. Larger inputs fail immediately and are never chunked.
+- **The content must really be supported audio**: local files are checked for both a supported extension (mp3/wav/ogg/opus/flac/m4a/mp4/webm/aac/amr/wma) and audio magic bytes; remote URLs do not trust the server's `Content-Type` and are identified from the downloaded bytes. Text or other files renamed to `.mp3` are rejected.
+- Remote audio downloads never carry `MAGPIE_KEY`; the `Authorization` header is only sent to a Magpie gateway with the same origin as `MAGPIE_ADDR`.
+
 ## Large audio files
 
-The gateway rejects multipart uploads above ~3 MB. When `transcribe_audio` receives a file larger than `MAGPIE_AUDIO_MAX_UPLOAD_BYTES` (2.5 MB by default), the server automatically:
+The gateway rejects multipart uploads above ~3 MB. When `transcribe_audio` receives a file larger than `MAGPIE_AUDIO_MAX_UPLOAD_BYTES` (2.5 MB by default) and within the 100 MB limit, the server automatically:
 
 1. transcodes it with **ffmpeg** into 16 kHz mono WAV chunks of `MAGPIE_AUDIO_SEGMENT_SECONDS` (default ~70 s, ~2.2 MB each),
 2. transcribes each chunk through the same gateway/model,
