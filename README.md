@@ -6,6 +6,8 @@
 
 零依赖：仅使用 Node.js 内置模块，通过 stdio（按行分隔的 JSON-RPC 2.0）提供 MCP 服务。
 
+已发布到官方 MCP Registry，名称为 `io.github.ordinarykai/magpie-audio`，支持 Registry 发现的客户端可以直接搜索到；也可以继续按下方配置手动添加。
+
 ## 工具
 
 | 工具 | 作用 |
@@ -126,11 +128,11 @@ npm pack --dry-run
 ```sh
 git switch main
 git pull --ff-only origin main
-git tag -a v1.0.3 -m "release: v1.0.3"
-git push origin v1.0.3
+git tag -a v1.0.4 -m "release: v1.0.4"
+git push origin v1.0.4
 ```
 
-推送 tag 会触发 `.github/workflows/publish.yml`。工作流会校验 tag 与 `package.json` 版本一致、tag 提交属于 `origin/main`，然后运行测试、检查包内容，并通过 npm Trusted Publishing（OIDC）带 provenance 发布，无需 `NPM_TOKEN`。在 npmjs.com 为 `ordinarykai/magpie-audio` 和 `publish.yml` 配置可信发布者，环境名留空。同一版本只能发布一次。
+推送 tag 会触发两个工作流。`.github/workflows/publish.yml` 校验 tag 与 `package.json` 版本一致、tag 提交属于 `origin/main`，然后运行测试、检查包内容，并通过 npm Trusted Publishing（OIDC）带 provenance 发布；`.github/workflows/publish-mcp.yml` 等待 npm 版本可见，校验 `server.json` 后使用 GitHub OIDC 将元数据发布到官方 MCP Registry。整个过程不需要 `NPM_TOKEN` 或 Registry token。在 npmjs.com 为 `ordinarykai/magpie-audio` 和 `publish.yml` 配置可信发布者，环境名留空。同一版本只能发布一次。
 
 ## 许可证
 

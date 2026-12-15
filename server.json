@@ -1,0 +1,104 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.ordinarykai/magpie-audio",
+  "title": "Magpie Audio",
+  "description": "Text-to-speech and speech-to-text MCP server for Magpie audio APIs, with dynamic model discovery.",
+  "vendor": "ordinarykai",
+  "license": "MIT",
+  "repository": {
+    "url": "https://github.com/ordinarykai/magpie-audio",
+    "source": "github"
+  },
+  "version": "1.0.4",
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "@ordinarykai/magpie-audio",
+      "version": "1.0.4",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "MAGPIE_ADDR",
+          "description": "Magpie gateway address (default: http://127.0.0.1:3425)",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": false
+        },
+        {
+          "name": "MAGPIE_KEY",
+          "description": "Magpie gateway API key sent as Authorization: Bearer (default: magpie)",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": true
+        },
+        {
+          "name": "MAGPIE_AUDIO_OUT",
+          "description": "Directory where synthesized audio is saved (default: <cwd>/generated-audio)",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": false
+        },
+        {
+          "name": "MAGPIE_FFMPEG",
+          "description": "ffmpeg executable used to split large audio files (default: ffmpeg from PATH)",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": false
+        },
+        {
+          "name": "MAGPIE_AUDIO_MAX_UPLOAD_BYTES",
+          "description": "Upload threshold in bytes above which chunking is used (default: 2621440)",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": false
+        },
+        {
+          "name": "MAGPIE_AUDIO_SEGMENT_SECONDS",
+          "description": "Length in seconds of each transcoded WAV chunk (default: about 70)",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": false
+        },
+        {
+          "name": "MAGPIE_AUDIO_MAX_CHUNKS",
+          "description": "Maximum number of chunks per file (default: 300)",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": false
+        }
+      ],
+      "features": {
+        "tools": {
+          "supported": true,
+          "list": [
+            "list_speech_models",
+            "list_voices",
+            "synthesize_speech",
+            "transcribe_audio"
+          ]
+        },
+        "prompts": {
+          "supported": false
+        },
+        "resources": {
+          "supported": false
+        }
+      }
+    }
+  ],
+  "tags": [
+    "mcp",
+    "mcp-server",
+    "magpie",
+    "audio",
+    "tts",
+    "stt",
+    "speech",
+    "transcription"
+  ],
+  "homepage": "https://github.com/ordinarykai/magpie-audio",
+  "documentation": "https://github.com/ordinarykai/magpie-audio#readme"
+}
